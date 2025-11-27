@@ -15,6 +15,7 @@
 *   **技术栈**: Go (Golang)
 *   **职责**: 提供 API 服务和业务逻辑。
 *   **构建产物**: Docker 镜像。
+*   **文档**: 详见 [`fhg-backend/README.md`](../fhg-backend/README.md)，说明本地编译、测试命令以及 GitHub Actions 流程。
 
 ### 1.3 Helm Chart 仓库 (Helm Charts Repository)
 *   **作用**: 存放应用通用的 Helm Chart 模板。
