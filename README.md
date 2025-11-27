@@ -4,7 +4,7 @@
 
 ## 1. 项目组件与仓库结构
 
-本项目采用多仓库或单体仓库（Monorepo）结构管理以下四个核心部分：
+本项目采用多仓库或单体仓库（Monorepo）结构管理以下五个核心部分，命名规范要求所有可部署组件目录以 `fhg-` 前缀开头（`flux-helm-github-docs/` 作为独立的文档站点除外），因此并不包含一个名为 `flux-helm-github-docks` 的目录。
 
 ### 1.1 前端应用 (Frontend Application)
 *   **技术栈**: Next.js
@@ -34,7 +34,7 @@
 
 ## 2. 推荐目录结构
 
-假设这是一个 Monorepo 结构（或者分为独立仓库），整体逻辑结构如下：
+假设这是一个 Monorepo 结构（或者分为独立仓库），整体逻辑结构如下（所有核心代码目录以 `fhg-` 前缀开头）：
 
 ```text
 flux-helm-github/
@@ -47,21 +47,21 @@ flux-helm-github/
 │   ├── go.mod
 │   └── Dockerfile
 ├── fhg-charts/                 # 3. Helm Charts
-│   ├── my-frontend-chart/      # 前端通用 Chart
+│   ├── fhg-frontend-chart/     # 前端通用 Chart
 │   │   ├── Chart.yaml
 │   │   └── templates/
-│   └── my-backend-chart/       # 后端通用 Chart
+│   └── fhg-backend-chart/      # 后端通用 Chart
 │       ├── Chart.yaml
 │       └── templates/
 ├── fhg-gitops-repo/            # 4. GitOps 配置 (同步集群状态)
 │   ├── apps/
 │   │   ├── base/
-│   │   │   ├── frontend/       # 前端 Flux 定义
+│   │   │   ├── frontend/        # 前端 Flux 定义
 │   │   │   │   ├── release.yaml (HelmRelease)
 │   │   │   │   └── repo.yaml    (HelmRepository)
-│   │   │   └── backend/        # 后端 Flux 定义
-│   │   │   ├── release.yaml
-│   │   │   └── repo.yaml
+│   │   │   └── backend/         # 后端 Flux 定义
+│   │   │       ├── release.yaml
+│   │   │       └── repo.yaml
 │   │   │── overlays/           # 环境差异化配置
 │   │   ├── dev/
 │   │   │   ├── frontend-values.yaml # Dev 环境前端配置 (image tag, replicas)
@@ -135,6 +135,7 @@ sequenceDiagram
     *   **Backend**: 编译 Go 二进制文件，生成 Docker 镜像。
 3.  **制品发布**:
     *   Docker 镜像推送到镜像仓库。
+    *   推送新镜像后，及时更新 `fhg-charts/fhg-frontend-chart/values.yaml` 和 `fhg-charts/fhg-backend-chart/values.yaml` 中的 `image.tag`，以便 Helm Chart 与实际镜像保持一致。
     *   (如果修改了 Charts) Helm Chart 打包并发布到 Chart 仓库（可以是 OCI Registry 或 HTTP Server）。
 4.  **GitOps 更新**:
     *   CI 任务成功后，自动修改 `fhg-gitops-repo/apps/overlays/<env>/<app>-values.yaml` 文件中的 `image.tag` 字段。
@@ -143,3 +144,13 @@ sequenceDiagram
     *   Flux 发现 `fhg-gitops-repo` 的 commit 更新。
     *   根据 `HelmRelease` 的定义，Flux 获取最新的 Chart 和最新的 Values 配置。
     *   执行升级操作，将前端或后端的 Pod 更新到新版本。
+
+## 5. 相关仓库地址
+
+| 组件 | GitHub 仓库 |
+| --- | --- |
+| 项目文档 | https://github.com/liuyenhui/flux-helm-github-docs |
+| 前端 (Next.js) | https://github.com/liuyenhui/fhg-frontend |
+| 后端 (Go) | https://github.com/liuyenhui/fhg-backend |
+| Helm Charts | https://github.com/liuyenhui/fhg-charts |
+| GitOps 配置 | https://github.com/liuyenhui/fhg-gitops-repo |
