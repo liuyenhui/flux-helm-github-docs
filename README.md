@@ -4,7 +4,7 @@
 
 ## 1. 项目组件与仓库结构
 
-本项目采用多仓库或单体仓库（Monorepo）结构管理以下五个核心部分，命名规范要求所有可部署组件目录以 `fhg-` 前缀开头（`flux-helm-github-docs/` 作为独立的文档站点除外），因此并不包含一个名为 `flux-helm-github-docks` 的目录。
+本项目采用多仓库或单体仓库（Monorepo）结构管理以下核心部分，命名规范要求所有可部署组件目录以 `fhg-` 前缀开头（`flux-helm-github-docs/` 作为独立的文档站点除外）。
 
 ### 1.1 前端应用 (Frontend Application)
 *   **技术栈**: Next.js
@@ -30,6 +30,11 @@
 *   **目录**: `flux-helm-github-docs/`
 *   **作用**: 存放项目相关的技术文档、架构图和操作指南。
 *   **发布**: 该目录配置为 GitHub Pages 的源，用于自动构建和发布在线文档站点。
+
+### 1.6 基础设施即代码 (Infrastructure as Code)
+*   **目录**: `fhg-iac/`
+*   **技术栈**: Terraform / OpenTofu
+*   **作用**: 管理底层基础设施（如 Proxmox VM、Aliyun 资源）以及 Kubernetes 集群的初始化。
 
 ---
 
@@ -73,6 +78,10 @@ flux-helm-github/
 │   └── clusters/               # 集群入口
 │       ├── dev/
 │       └── prod/
+├── fhg-iac/                    # 6. 基础设施 (Terraform/OpenTofu)
+│   ├── proxmox/                # Proxmox 环境配置
+│   ├── aliyun/                 # Aliyun 环境配置
+│   └── k8s-manifests/          # 基础 K8s 资源
 └── flux-helm-github-docs/      # 5. 项目文档 (GitHub Pages)
     └── README.md
 ```
@@ -125,26 +134,23 @@ sequenceDiagram
     Note right of Flux: 集群状态已同步 ✅
 ```
 
-## 4. 详细工作流说明
+## 4. 详细工作流说明 (Chart-Driven Strategy)
 
 1.  **代码开发**:
     *   前端开发人员在 `fhg-frontend/` 目录工作。
     *   后端开发人员在 `fhg-backend/` 目录工作。
-2.  **CI 流水线**:
-    *   GitHub Actions 根据变更目录触发对应的 Workflow。
-    *   **Frontend**: 构建 Next.js 应用，生成 Docker 镜像。
-    *   **Backend**: 编译 Go 二进制文件，生成 Docker 镜像。
-3.  **制品发布**:
-    *   Docker 镜像推送到镜像仓库。
-    *   推送新镜像后，及时更新 `fhg-charts/fhg-frontend-chart/values.yaml` 和 `fhg-charts/fhg-backend-chart/values.yaml` 中的 `image.tag`，以便 Helm Chart 与实际镜像保持一致。
-    *   (如果修改了 Charts) Helm Chart 打包并发布到 Chart 仓库（可以是 OCI Registry 或 HTTP Server）。
-4.  **GitOps 更新**:
-    *   CI 任务成功后，自动修改 `fhg-gitops-repo/apps/overlays/<env>/<app>-values.yaml` 文件中的 `image.tag` 字段。
-    *   将变更提交并推送到 `fhg-gitops-repo`。
-5.  **Flux 同步**:
-    *   Flux 发现 `fhg-gitops-repo` 的 commit 更新。
-    *   根据 `HelmRelease` 的定义，Flux 获取最新的 Chart 和最新的 Values 配置。
-    *   执行升级操作，将前端或后端的 Pod 更新到新版本。
+2.  **CI 流水线 (Build & Publish)**:
+    *   GitHub Actions 根据变更目录触发对应的 Workflow (e.g., `docker-publish.yml`)。
+    *   **构建**: 编译应用并生成 Docker 镜像，推送到 GHCR (Tag: `vX.Y.Z` & `latest`)。
+    *   **触发**: CI 完成后，自动触发 Chart 仓库的 Workflow (`package-chart.yml`)。
+3.  **Chart 发布 (Version Control)**:
+    *   Chart 仓库的 Workflow 接收到触发，更新 `Chart.yaml` 版本和 `values.yaml` 中的 `image.tag` 为新构建的 Docker Tag。
+    *   打包 Helm Chart 并推送到 OCI Registry。
+4.  **Flux 同步 (Deployment)**:
+    *   Flux 的 `HelmRepository` 检测到新版本的 Chart (因为我们使用了 `version: '*'` 或特定的版本范围)。
+    *   Flux 下载新 Chart，其中包含了默认的 image tag。
+    *   **关键点**: GitOps 仓库 (`fhg-gitops-repo`) 中的 `overlays/{env}/values.yaml` **不应**硬编码 `image.tag`，否则会覆盖 Chart 的更新。
+    *   Flux 执行 `HelmUpgrade`，应用平滑升级。
 
 ## 5. 相关仓库地址
 
@@ -155,3 +161,84 @@ sequenceDiagram
 | 后端 (Go) | https://github.com/liuyenhui/fhg-backend |
 | Helm Charts | https://github.com/liuyenhui/fhg-charts |
 | GitOps 配置 | https://github.com/liuyenhui/fhg-gitops-repo |
+| 基础设施 (IaC) | https://github.com/liuyenhui/fhg-iac |
+
+---
+
+## 6. 实战部署与排错指南 (Deployment & Troubleshooting)
+
+本节记录了在实际部署过程中遇到的关键问题及其解决方案，作为后续运维的标准参考。
+
+### 6.1 Flux 组件的网络代理配置 (Proxy Configuration)
+在受限网络环境（如国内或企业内网）使用 Proxy 时，极易出现内部 DNS/Service 中断的问题。
+
+*   **症状**: `kustomize-controller` 报错 `failed to download archive ... 503 Service Unavailable` 或 `Connection refused`，无法访问同节点的 `source-controller`。
+*   **原因**: 全局 `HTTP_PROXY` 环境变量导流了 Kubernetes 集群内部流量 (Service CIDR / Pod CIDR)，导致组件间通信去往代理服务器而失败。
+*   **解决方案**:
+    1.  **精确配置 NO_PROXY**: 必须包含 Pod 网段 (`10.42.0.0/16`) 和 Service 网段 (`10.43.0.0/16`)，以及 `.svc`, `.svc.cluster.local`。
+    2.  **移除不必要的 Proxy**: `kustomize-controller` 和 `helm-controller` 主要在集群内部工作，通常**不需要**配置 Proxy（除非通过 HTTP 拉取外部资源）。
+    3.  **操作命令**:
+        ```bash
+        # 移除 kustomize-controller 的代理设置
+        kubectl set env deployment/kustomize-controller -n flux-system HTTP_PROXY- HTTPS_PROXY- ALL_PROXY- NO_PROXY-
+        ```
+
+### 6.2 GHCR OCI 仓库认证 (GHCR Authentication)
+Flux 拉取存储在 GitHub Container Registry (GHCR) 的私有或受限 Helm Chart 时，必须配置认证。
+
+*   **症状**: `HelmRepository` 或 `HelmRelease` 报错 `401 Unauthorized` 或 `failed to resolve reference ... not found`。
+*   **配置步骤**:
+    1.  **创建 Token**: 使用具有 `read:packages` 权限的 GitHub PAT (Personal Access Token)。
+    2.  **创建 Secret**:
+        ```bash
+        kubectl create secret docker-registry ghcr-auth \
+          --docker-server=ghcr.io \
+          --docker-username=<GITHUB_USER> \
+          --docker-password=<GITHUB_TOKEN> \
+          -n flux-system
+        ```
+    3.  **关联 Secret**: 在 `repo.yaml` 中添加 `secretRef`。
+        ```yaml
+        apiVersion: source.toolkit.fluxcd.io/v1beta2
+        kind: HelmRepository
+        spec:
+          type: oci
+          url: oci://ghcr.io/liuyenhui/fhg-backend-chart
+          secretRef:
+            name: ghcr-auth
+        ```
+
+### 6.3 ConfigMap 生成与命名策略 (ConfigMap Generation)
+使用 Kustomize 管理 Values 文件时，需注意 ConfigMap 的命名变换。
+
+*   **症状**: `HelmRelease` 报错 `configmaps "fhg-backend-values" not found`。
+*   **原因**: Kustomize 默认会为生成的 ConfigMap 添加内容哈希后缀（如 `fhg-backend-values-xh5s1...`），而 `HelmRelease` 中的 `valuesFrom` 引用通常通过静态名称查找。
+*   **解决方案**: 在 `kustomization.yaml` 的 `configMapGenerator` 中禁用 Hash 后缀。
+    ```yaml
+    # clusters/dev/kustomization.yaml
+    configMapGenerator:
+      - name: fhg-backend-values
+        namespace: api
+        files:
+          - values.yaml=../../apps/overlays/dev/backend-values.yaml
+        options:
+          disableNameSuffixHash: true  # <--- 关键配置
+    ```
+
+### 6.4 镜像版本管理策略 (Image Tag Strategy)
+本架构采用 **Chart-Driven** 的更新策略。
+
+*   **原则**: GitOps 仓库 (`fhg-gitops-repo`) 的 `values.yaml` **不应**包含 `image.tag`。
+*   **流程**:
+    1.  CI 构建新镜像 `v1.0.1`。
+    2.  CI 自动更新 Chart 的 `values.yaml` 默认值为 `tag: v1.0.1` 并发布新 Chart `1.0.1`。
+    3.  Flux 检测到 Chart 更新，自动升级，并使用 Chart 内置的新 tag。
+### 6.5 Proxmox VM 配置更新生效 (Pending Changes)
+在修改 VM 的 CPU 或内存配置后，即使 Terraform/OpenTofu 运行成功，配置在 Proxmox 中也可能不会立即生效。
+
+*   **症状**: `tofu apply` 提示变更成功，但 VM 内部看到的资源或 Proxmox Summary 面板显示的依然是旧配置。
+*   **原因**: Proxmox 对于 CPU/内存的修改通常作为 "Pending changes" 存在，需要 VM 进行完整的电源周期（Stop \u0026 Start）才能应用。尽管 provider 配置了 `reboot_after_update: true`，但如果 QEMU Guest Agent 未能触发物理重启，配置将一直挂起。
+*   **解决方案**:
+    1.  检查 Proxmox WebUI 中该 VM 的配置，确认为黄色提示的 "Pending changes"。
+    2.  手动执行 **Shutdown** (或 Stop) 后再执行 **Start**。
+    3.  建议在 `vars.tf` 中将 CPU/内存提取为变量，避免硬编码，并确保配置一致性。
