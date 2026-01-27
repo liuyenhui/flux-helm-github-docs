@@ -242,3 +242,34 @@ Flux 拉取存储在 GitHub Container Registry (GHCR) 的私有或受限 Helm Ch
     1.  检查 Proxmox WebUI 中该 VM 的配置，确认为黄色提示的 "Pending changes"。
     2.  手动执行 **Shutdown** (或 Stop) 后再执行 **Start**。
     3.  建议在 `vars.tf` 中将 CPU/内存提取为变量，避免硬编码，并确保配置一致性。
+
+---
+
+## 7. 集群连接指南 (Connecting to the Cluster)
+
+OpenTofu 在部署完成后会自动从 Master 节点获取 `kubeconfig` 并保存到本地。
+
+### 7.1 获取访问权限
+默认情况下，`kubeconfig` 文件会保存在：
+`~/.kube/bpg-debian12-master.yaml`
+
+### 7.2 切换环境
+使用以下命令在本地终端中切换到新创建的集群：
+
+```bash
+export KUBECONFIG=~/.kube/bpg-debian12-master.yaml
+```
+
+### 7.3 验证连接
+运行以下命令检查集群状态：
+
+```bash
+# 查看节点状态
+kubectl get nodes
+
+# 查看所有 Namespace 的 Pod 状态
+kubectl get pods -A
+
+# 查看 Flux 管理的应用状态
+kubectl get kustomizations -A
+```
