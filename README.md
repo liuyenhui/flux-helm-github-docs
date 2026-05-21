@@ -134,6 +134,12 @@ sequenceDiagram
     Note right of Flux: 集群状态已同步 ✅
 ```
 
+## 3.1 功能对话脚本
+
+已根据项目内自有 Markdown 文档整理了一份面向演示、培训和智能助手问答的功能对话脚本，覆盖前端、后端、GitOps、IaC、Proxmox、Aliyun、Flux 代理、GHCR 认证和 V2Ray 排错等场景。
+
+详见：[Flux Helm GitHub 功能对话脚本](./feature-dialogues.md)
+
 ## 4. 详细工作流说明 (Chart-Driven Strategy)
 
 1.  **代码开发**:
